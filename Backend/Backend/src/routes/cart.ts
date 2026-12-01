@@ -44,7 +44,7 @@ router.post('/items', validateBody(itemSchema), asyncHandler(async (req, res) =>
        FROM books b JOIN inventory i ON i.book_id = b.id
        LEFT JOIN cart_items ci ON ci.book_id = b.id AND ci.cart_id = ?
        WHERE b.id = ? AND b.status = 'active'
-       FOR UPDATE OF b, i`,
+       FOR UPDATE`,
       [cartId, bookId]
     );
     if (!books[0] || Number(books[0].available) < Number(books[0].inCart ?? 0) + quantity) {
@@ -52,7 +52,7 @@ router.post('/items', validateBody(itemSchema), asyncHandler(async (req, res) =>
     }
     await connection.execute(
       `INSERT INTO cart_items (cart_id, book_id, quantity) VALUES (?, ?, ?)
-       ON CONFLICT (cart_id, book_id) DO UPDATE SET quantity = LEAST(cart_items.quantity + EXCLUDED.quantity, 50)`,
+       ON DUPLICATE KEY UPDATE quantity = LEAST(cart_items.quantity + VALUES(quantity), 50)`,
       [cartId, bookId, quantity]
     );
     await connection.commit();
@@ -76,7 +76,7 @@ router.patch('/items/:bookId', validateBody(quantitySchema), asyncHandler(async 
     const [stock] = await connection.execute<(RowDataPacket & { available: number })[]>(
       `SELECT i.quantity_on_hand - i.quantity_reserved AS available
        FROM inventory i JOIN books b ON b.id = i.book_id
-       WHERE i.book_id = ? AND b.status = 'active' FOR UPDATE OF i, b`,
+       WHERE i.book_id = ? AND b.status = 'active' FOR UPDATE`,
       [bookId]
     );
     if (!stock[0] || Number(stock[0].available) < quantity) {

@@ -167,7 +167,7 @@ router.post('/wishlist/:bookId', asyncHandler(async (req, res) => {
   );
   if (!books[0]) throw new HttpError(404, 'Book not found', 'NOT_FOUND');
   await pool.execute(
-    'INSERT INTO wishlists (user_id, book_id) VALUES (?, ?) ON CONFLICT (user_id, book_id) DO NOTHING',
+    'INSERT INTO wishlists (user_id, book_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE book_id = VALUES(book_id)',
     [req.user!.id, bookId]
   );
   res.json({ bookId, message: 'Saved to your wishlist ♡' });

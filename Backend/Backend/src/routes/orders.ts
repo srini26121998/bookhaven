@@ -48,7 +48,7 @@ router.post('/', validateBody(checkoutSchema), asyncHandler(async (req, res) => 
        FROM cart_items ci
        JOIN books b ON b.id = ci.book_id AND b.status = 'active'
        JOIN inventory i ON i.book_id = b.id
-       WHERE ci.cart_id = ? ORDER BY b.id FOR UPDATE OF ci, b, i`,
+       WHERE ci.cart_id = ? ORDER BY b.id FOR UPDATE`,
       [cartId]
     );
     if (items.length === 0) throw new HttpError(400, 'Your cart is empty', 'EMPTY_CART');
@@ -128,7 +128,7 @@ router.post('/', validateBody(checkoutSchema), asyncHandler(async (req, res) => 
         shipping_locality, shipping_city, shipping_state, shipping_postal_code,
         shipping_country_code, placed_at, reservation_expires_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3),
-        CASE WHEN ?::text = 'pending_payment' THEN (CURRENT_TIMESTAMP(3) + INTERVAL '20 minutes') ELSE NULL END)
+        CASE WHEN ? = 'pending_payment' THEN DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 20 MINUTE) ELSE NULL END)
       RETURNING id`,
       [
         orderNumber, req.user!.id, couponId, orderStatus, subtotal, shipping, discount, tax, total,

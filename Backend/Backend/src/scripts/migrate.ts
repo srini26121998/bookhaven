@@ -8,7 +8,7 @@ async function migrate(): Promise<void> {
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         filename VARCHAR(255) NOT NULL PRIMARY KEY,
-        applied_at TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+        applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
       )
     `);
     const migrationDirectory = path.resolve(process.cwd(), 'migrations');

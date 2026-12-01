@@ -1,4 +1,82 @@
 {
   "$schema":"./node_modules/@angular/cli/lib/config/schema.json","version":1,"newProjectRoot":"projects",
-  "projects":{"bookhaven":{"projectType":"application","root":"","sourceRoot":"src","prefix":"app","architect":{"build":{"builder":"@angular/build:application","options":{"browser":"src/main.ts","index":"src/index.html","tsConfig":"tsconfig.app.json","styles":["src/styles.scss"],"assets":[{"glob":"**/*","input":"public"}]},"configurations":{"production":{"optimization":{"scripts":true,"styles":{"minify":true,"inlineCritical":false},"fonts":false},"outputHashing":"all","budgets":[{"type":"initial","maximumWarning":"1.5mb","maximumError":"2mb"},{"type":"anyComponentStyle","maximumWarning":"24kb","maximumError":"40kb"}]},"development":{"optimization":false,"extractLicenses":false,"sourceMap":true}},"defaultConfiguration":"production"},"serve":{"builder":"@angular/build:dev-server","configurations":{"production":{"buildTarget":"bookhaven:build:production"},"development":{"buildTarget":"bookhaven:build:development"}},"defaultConfiguration":"development"}}}}
+  "projects": {
+    "bookhaven": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "prefix": "app",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.app.json",
+            "styles": [
+              "src/styles.scss"
+            ],
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "public"
+              }
+            ]
+          },
+          "configurations": {
+            "production": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.production.ts"
+                }
+              ],
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
+                "fonts": false
+              },
+              "outputHashing": "all",
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "1.5mb",
+                  "maximumError": "2mb"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "24kb",
+                  "maximumError": "40kb"
+                }
+              ]
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "configurations": {
+            "production": {
+              "buildTarget": "bookhaven:build:production"
+            },
+            "development": {
+              "buildTarget": "bookhaven:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        }
+      }
+    }
+  },
+  "cli": {
+    "analytics": "5dee0a34-cb8b-4125-9468-6f6b2020152a"
+  }
 }

@@ -40,7 +40,7 @@ Do not treat this starter as production-ready until tax/shipping/returns rules, 
 3. Install dependencies, apply migrations, and start the dev server:
 
    ```powershell
-   npm install
+   npm ci
    npm run migrate
    npm run dev
    ```
@@ -70,6 +70,24 @@ Do not treat this starter as production-ready until tax/shipping/returns rules, 
    ```
 
 Health endpoints are `/health/live` and `/health/ready`. API base path defaults to `/api/v1`.
+
+## Hostinger VPS deployment
+
+1. Create a MySQL 8 database and user in Hostinger. If the database is on another host, allow connections only from the VPS IP; do not expose port 3306 publicly.
+2. Deploy the repository to the VPS, install Node.js 20 or newer, and enter `Backend/Backend`.
+3. Create a private `.env` there with `NODE_ENV=production`, `PORT=3000`, `API_BASE_PATH=/api/v1`, the Hostinger `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`, a unique `JWT_SECRET` of at least 32 characters, and `FRONTEND_ORIGIN` set to the exact HTTPS frontend origin. Add Razorpay credentials only when online payments are enabled. Never commit or share `.env`.
+4. Install, build, and apply the schema:
+
+   ```sh
+   npm ci
+   npm run build
+   npm run migrate
+   ```
+
+5. Create the first admin with `npm run admin:create` and temporary `BOOKHAVEN_ADMIN_EMAIL`, `BOOKHAVEN_ADMIN_PASSWORD` (at least 16 characters), and optional `BOOKHAVEN_ADMIN_NAME` environment variables. Unset those variables afterwards.
+6. Run `dist/server.js` under a process manager such as PM2 or systemd. Put Nginx in front of it, proxy HTTPS traffic to `127.0.0.1:3000`, and keep the API port private. Check `/health/ready` after deployment.
+
+Do not run `npm run seed` in production: it deletes existing application data and inserts demo users with a known test password. Point the frontend's production API URL to `https://<your-api-domain>/api/v1`.
 
 ## API outline
 

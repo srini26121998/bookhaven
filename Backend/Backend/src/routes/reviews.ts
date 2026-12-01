@@ -17,7 +17,7 @@ router.get('/books/:bookId/reviews', asyncHandler(async (req, res) => {
   );
   if (!bookRows[0]) throw new HttpError(404, 'Book not found', 'NOT_FOUND');
   const [summary] = await pool.execute<(RowDataPacket & { averageRating: number | null; reviewCount: number })[]>(
-    `SELECT ROUND(AVG(rating), 1)::float AS "averageRating", COUNT(*)::int AS "reviewCount"
+    `SELECT ROUND(AVG(rating), 1) AS "averageRating", COUNT(*) AS "reviewCount"
      FROM reviews WHERE book_id = ? AND status = 'approved'`,
     [bookId]
   );

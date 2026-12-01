@@ -69,7 +69,7 @@ export async function listHeroSlides(
   options: { activeOnly?: boolean; id?: number } = {}
 ): Promise<HeroSlideRecord[]> {
   const where: string[] = [];
-  const params: unknown[] = [];
+  const params: number[] = [];
 
   if (options.activeOnly) {
     where.push("b.status = 'active'");
@@ -108,7 +108,7 @@ export async function listHeroSlides(
      LEFT JOIN publishers p ON p.id = b.publisher_id
      LEFT JOIN inventory i ON i.book_id = b.id
      LEFT JOIN LATERAL (
-       SELECT STRING_AGG(a.name, ', ' ORDER BY ba.sort_order, a.name) AS "authorNames"
+       SELECT GROUP_CONCAT(a.name ORDER BY ba.sort_order, a.name SEPARATOR ', ') AS "authorNames"
        FROM book_authors ba
        JOIN authors a ON a.id = ba.author_id
        WHERE ba.book_id = b.id

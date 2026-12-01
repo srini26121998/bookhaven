@@ -22,9 +22,9 @@ router.get('/books', asyncHandler(async (req, res) => {
   };
 
   if (typeof req.query.q === 'string' && req.query.q.trim()) {
-    where.push('(b.title ILIKE ? OR b.subtitle ILIKE ? OR b.isbn13 = ? OR EXISTS (' +
+    where.push('(b.title LIKE ? OR b.subtitle LIKE ? OR b.isbn13 = ? OR EXISTS (' +
       'SELECT 1 FROM book_authors ba JOIN authors a ON a.id = ba.author_id ' +
-      'WHERE ba.book_id = b.id AND a.name ILIKE ?))');
+      'WHERE ba.book_id = b.id AND a.name LIKE ?))');
     const term = `%${req.query.q.trim().slice(0, 100)}%`;
     values.push(term, term, req.query.q.trim().slice(0, 13), term);
   }

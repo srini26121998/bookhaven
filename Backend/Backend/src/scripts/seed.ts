@@ -16,15 +16,16 @@ async function seed(): Promise<void> {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    await connection.execute(`
-      TRUNCATE TABLE
-        audit_logs, order_status_history, shipments, reviews,
-        coupon_redemptions, payments, order_items, orders,
-        wishlists, cart_items, carts, inventory,
-        book_categories, book_authors, books, categories,
-        authors, publishers, coupons, addresses, users
-      RESTART IDENTITY CASCADE
-    `);
+    for (const table of [
+      'audit_logs', 'order_status_history', 'shipments', 'reviews',
+      'coupon_redemptions', 'payments', 'order_items', 'orders',
+      'wishlists', 'cart_items', 'carts', 'inventory',
+      'book_categories', 'book_authors', 'hero_showcase_slides',
+      'addresses', 'books', 'categories', 'authors', 'publishers',
+      'coupons', 'users'
+    ]) {
+      await connection.execute(`DELETE FROM ${table}`);
+    }
 
     const passwordHash = await bcrypt.hash(testPassword, 12);
     const adminId = await insertOne(

@@ -5,7 +5,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   API_BASE_PATH: z.string().default('/api/v1'),
-  FRONTEND_ORIGIN: z.string().default('http://localhost:3001'),
+  FRONTEND_ORIGIN: z.string().default('http://localhost:4200'),
   DB_HOST: z.string().min(1),
   DB_PORT: z.coerce.number().int().positive().default(3306),
   DB_NAME: z.string().min(1),

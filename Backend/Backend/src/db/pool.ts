@@ -1,5 +1,11 @@
-import { Pool as PgPool, type PoolClient, type QueryResult } from 'pg';
+import mysql, {
+  type ExecuteValues,
+  type Pool as MySqlPool,
+  type PoolConnection as MySqlPoolConnection,
+  type RowDataPacket as MySqlRowDataPacket
+} from 'mysql2/promise';
 import { env } from '../config/env';
+import { normalizeMysqlSql } from './mysql-sql';
 
 export type RowDataPacket = Record<string, any>;
 
@@ -8,79 +14,50 @@ export interface ResultSetHeader {
   affectedRows: number;
 }
 
-function convertPlaceholders(sql: string): string {
-  let index = 0;
-  let inSingleQuote = false;
-  let out = '';
-  for (let i = 0; i < sql.length; i += 1) {
-    const ch = sql[i];
-    if (ch === "'") {
-      if (inSingleQuote && sql[i + 1] === "'") {
-        out += "''";
-        i += 1;
-        continue;
-      }
-      inSingleQuote = !inSingleQuote;
-      out += ch;
-      continue;
-    }
-    if (ch === '?' && !inSingleQuote) {
-      index += 1;
-      out += `$${index}`;
-    } else {
-      out += ch;
-    }
-  }
-  return out;
+function isMutationResult(result: unknown): result is { insertId?: number; affectedRows: number } {
+  return typeof result === 'object' && result !== null && 'affectedRows' in result;
 }
 
-function formatResult<T>(sql: string, result: QueryResult<any>): [T, any] {
-  const trimmed = sql.trimStart().toUpperCase();
-  const isMutation =
-    trimmed.startsWith('INSERT') ||
-    trimmed.startsWith('UPDATE') ||
-    trimmed.startsWith('DELETE');
-
-  if (isMutation) {
-    const header: ResultSetHeader = {
-      insertId: result.rows[0]?.id !== undefined ? Number(result.rows[0].id) : 0,
-      affectedRows: result.rowCount ?? 0
-    };
-    return [header as unknown as T, result.fields];
-  }
-
-  return [result.rows as unknown as T, result.fields];
+function formatResult<T>(result: unknown): T {
+  if (Array.isArray(result)) return result as T;
+  if (!isMutationResult(result)) throw new Error('Unexpected result returned by MySQL driver');
+  return {
+    insertId: Number(result.insertId ?? 0),
+    affectedRows: result.affectedRows
+  } as T;
 }
 
 export class PoolConnection {
-  constructor(private readonly client: PoolClient) {}
+  constructor(private readonly client: MySqlPoolConnection) {}
 
   async execute<T = RowDataPacket[]>(
     sql: string,
-    params: unknown[] = []
+    params: ExecuteValues[] = []
   ): Promise<[T, any]> {
-    const pgSql = convertPlaceholders(sql);
-    const result = await this.client.query(pgSql, params);
-    return formatResult<T>(sql, result);
+    const [result, fields] = await this.client.execute(
+      normalizeMysqlSql(sql),
+      params
+    );
+    return [formatResult<T>(result), fields];
   }
 
   async query<T = RowDataPacket[]>(
     sql: string,
-    params: unknown[] = []
+    params: ExecuteValues[] = []
   ): Promise<[T, any]> {
     return this.execute<T>(sql, params);
   }
 
   async beginTransaction(): Promise<void> {
-    await this.client.query('BEGIN');
+    await this.client.beginTransaction();
   }
 
   async commit(): Promise<void> {
-    await this.client.query('COMMIT');
+    await this.client.commit();
   }
 
   async rollback(): Promise<void> {
-    await this.client.query('ROLLBACK');
+    await this.client.rollback();
   }
 
   release(): void {
@@ -88,38 +65,41 @@ export class PoolConnection {
   }
 }
 
-const pgPool = new PgPool({
+const mysqlPool: MySqlPool = mysql.createPool({
   host: env.DB_HOST,
   port: env.DB_PORT,
   database: env.DB_NAME,
   user: env.DB_USER,
   password: env.DB_PASSWORD,
-  max: env.DB_CONNECTION_LIMIT
+  connectionLimit: env.DB_CONNECTION_LIMIT,
+  waitForConnections: true,
+  charset: 'utf8mb4'
 });
 
 export const pool = {
   async execute<T = RowDataPacket[]>(
     sql: string,
-    params: unknown[] = []
+    params: ExecuteValues[] = []
   ): Promise<[T, any]> {
-    const pgSql = convertPlaceholders(sql);
-    const result = await pgPool.query(pgSql, params);
-    return formatResult<T>(sql, result);
+    const [result, fields] = await mysqlPool.execute(
+      normalizeMysqlSql(sql),
+      params
+    );
+    return [formatResult<T>(result), fields];
   },
 
   async query<T = RowDataPacket[]>(
     sql: string,
-    params: unknown[] = []
+    params: ExecuteValues[] = []
   ): Promise<[T, any]> {
     return this.execute<T>(sql, params);
   },
 
   async getConnection(): Promise<PoolConnection> {
-    const client = await pgPool.connect();
-    return new PoolConnection(client);
+    return new PoolConnection(await mysqlPool.getConnection());
   },
 
   async end(): Promise<void> {
-    await pgPool.end();
+    await mysqlPool.end();
   }
 };
