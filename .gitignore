@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.angular/
+target/
+.env
+.mysql-data/
+*.log
+.DS_Store

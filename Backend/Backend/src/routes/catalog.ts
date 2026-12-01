@@ -1,0 +1,287 @@
+import { Router } from 'express';
+import { pool, type RowDataPacket } from '../db/pool';
+import { asyncHandler } from '../lib/async-handler';
+import { HttpError } from '../lib/errors';
+import { parsePositiveInt } from '../lib/validation';
+import { listHeroSlides, MAX_HERO_SLIDES } from '../lib/hero-slides';
+
+const router = Router();
+
+router.get('/books', asyncHandler(async (req, res) => {
+  const page = parsePositiveInt(req.query.page, 1, 100000);
+  const limit = parsePositiveInt(req.query.limit, 24, 100);
+  const offset = (page - 1) * limit;
+  const where: string[] = ["b.status = 'active'"];
+  const values: Array<string | number> = [];
+  const optionalPrice = (value: unknown, name: string): number | undefined => {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string' || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+      throw new HttpError(400, `${name} must be a non-negative integer in paise`, 'VALIDATION_ERROR');
+    }
+    return Number(value);
+  };
+
+  if (typeof req.query.q === 'string' && req.query.q.trim()) {
+    where.push('(b.title ILIKE ? OR b.subtitle ILIKE ? OR b.isbn13 = ? OR EXISTS (' +
+      'SELECT 1 FROM book_authors ba JOIN authors a ON a.id = ba.author_id ' +
+      'WHERE ba.book_id = b.id AND a.name ILIKE ?))');
+    const term = `%${req.query.q.trim().slice(0, 100)}%`;
+    values.push(term, term, req.query.q.trim().slice(0, 13), term);
+  }
+  if (req.query.language !== undefined &&
+    (typeof req.query.language !== 'string' || !/^[a-zA-Z-]{2,10}$/.test(req.query.language))) {
+    throw new HttpError(400, 'Invalid language filter', 'VALIDATION_ERROR');
+  }
+  if (typeof req.query.language === 'string') {
+    where.push('b.language_code = ?');
+    values.push(req.query.language.toLowerCase());
+  }
+  if (typeof req.query.publisher === 'string') {
+    where.push('EXISTS (SELECT 1 FROM publishers fp WHERE fp.id = b.publisher_id AND fp.slug = ? AND fp.status = ?)');
+    values.push(req.query.publisher.slice(0, 220), 'active');
+  }
+  if (typeof req.query.category === 'string') {
+    where.push('EXISTS (SELECT 1 FROM book_categories bc JOIN categories c ON c.id = bc.category_id ' +
+      'WHERE bc.book_id = b.id AND c.slug = ? AND c.is_active = TRUE)');
+    values.push(req.query.category.slice(0, 180));
+  }
+  const minPrice = optionalPrice(req.query.minPrice, 'minPrice');
+  const maxPrice = optionalPrice(req.query.maxPrice, 'maxPrice');
+  if (minPrice !== undefined) {
+    where.push('b.price_paise >= ?');
+    values.push(minPrice);
+  }
+  if (maxPrice !== undefined) {
+    where.push('b.price_paise <= ?');
+    values.push(maxPrice);
+  }
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+    throw new HttpError(400, 'minPrice cannot exceed maxPrice', 'VALIDATION_ERROR');
+  }
+  if (req.query.inStock === 'true') {
+    where.push('EXISTS (SELECT 1 FROM inventory i WHERE i.book_id = b.id AND i.quantity_on_hand > i.quantity_reserved)');
+  }
+
+  const sortMap: Record<string, string> = {
+    newest: 'b.created_at DESC, b.id DESC',
+    price_asc: 'b.price_paise ASC, b.id DESC',
+    price_desc: 'b.price_paise DESC, b.id DESC',
+    title: 'b.title ASC, b.id DESC'
+  };
+  if (req.query.sort !== undefined &&
+    (typeof req.query.sort !== 'string' || !Object.prototype.hasOwnProperty.call(sortMap, req.query.sort))) {
+    throw new HttpError(400, 'Invalid sort option', 'VALIDATION_ERROR');
+  }
+  const sort = typeof req.query.sort === 'string' ? sortMap[req.query.sort] : undefined;
+  const whereSql = where.join(' AND ');
+
+  const [countRows] = await pool.execute<(RowDataPacket & { total: string })[]>(
+    `SELECT COUNT(*) AS total FROM books b WHERE ${whereSql}`,
+    values
+  );
+  const [books] = await pool.execute<(RowDataPacket & Record<string, unknown>)[]>(
+    `SELECT b.id, b.title, b.subtitle, b.slug, b.isbn13, b.language_code AS "languageCode",
+      b.format, b.edition, b.page_count AS "pageCount", b.cover_image_url AS "coverImageUrl",
+      b.price_paise AS "pricePaise", b.mrp_paise AS "mrpPaise",
+      p.id AS "publisherId", p.name AS "publisherName", p.slug AS "publisherSlug",
+      COALESCE(i.quantity_on_hand - i.quantity_reserved, 0) AS "availableQuantity"
+     FROM books b
+     LEFT JOIN publishers p ON p.id = b.publisher_id
+     LEFT JOIN inventory i ON i.book_id = b.id
+     WHERE ${whereSql}
+     ORDER BY ${sort ?? sortMap.newest}
+     LIMIT ? OFFSET ?`,
+    [...values, limit, offset]
+  );
+
+  if (books.length > 0) {
+    const bookIds = books.map((b) => b.id);
+    const placeholders = bookIds.map(() => '?').join(', ');
+    const [authorRows] = await pool.execute<(RowDataPacket & {
+      bookId: number; id: number; name: string; slug: string; authorRole: string;
+    })[]>(
+      `SELECT ba.book_id AS "bookId", a.id, a.name, a.slug, ba.author_role AS "authorRole"
+       FROM book_authors ba JOIN authors a ON a.id = ba.author_id
+       WHERE ba.book_id IN (${placeholders}) ORDER BY ba.sort_order, a.name`,
+      bookIds
+    );
+    const [categoryRows] = await pool.execute<(RowDataPacket & {
+      bookId: number; id: number; name: string; slug: string;
+    })[]>(
+      `SELECT bc.book_id AS "bookId", c.id, c.name, c.slug
+       FROM book_categories bc JOIN categories c ON c.id = bc.category_id
+       WHERE bc.book_id IN (${placeholders}) AND c.is_active = TRUE ORDER BY c.sort_order, c.name`,
+      bookIds
+    );
+    const authorsByBook = new Map<string, typeof authorRows>();
+    for (const row of authorRows) {
+      const key = String(row.bookId);
+      const list = authorsByBook.get(key) ?? [];
+      list.push(row);
+      authorsByBook.set(key, list);
+    }
+    const categoriesByBook = new Map<string, typeof categoryRows>();
+    for (const row of categoryRows) {
+      const key = String(row.bookId);
+      const list = categoriesByBook.get(key) ?? [];
+      list.push(row);
+      categoriesByBook.set(key, list);
+    }
+    for (const book of books) {
+      const key = String(book.id);
+      book.authors = authorsByBook.get(key) ?? [];
+      book.categories = categoriesByBook.get(key) ?? [];
+    }
+  }
+
+  res.json({
+    items: books,
+    pagination: { page, limit, total: Number(countRows[0]?.total ?? 0), pages: Math.ceil(Number(countRows[0]?.total ?? 0) / limit) }
+  });
+}));
+
+router.get('/books/:slug', asyncHandler(async (req, res) => {
+  const [rows] = await pool.execute<(RowDataPacket & Record<string, unknown>)[]>(
+    `SELECT b.id, b.title, b.subtitle, b.slug, b.description, b.isbn13,
+      b.language_code AS "languageCode", b.format, b.edition, b.page_count AS "pageCount",
+      b.publication_date AS "publicationDate", b.cover_image_url AS "coverImageUrl",
+      b.price_paise AS "pricePaise", b.mrp_paise AS "mrpPaise",
+      p.id AS "publisherId", p.name AS "publisherName", p.slug AS "publisherSlug",
+      COALESCE(i.quantity_on_hand - i.quantity_reserved, 0) AS "availableQuantity"
+     FROM books b
+     LEFT JOIN publishers p ON p.id = b.publisher_id
+     LEFT JOIN inventory i ON i.book_id = b.id
+     WHERE b.slug = ? AND b.status = 'active' LIMIT 1`,
+    [req.params.slug]
+  );
+  const book = rows[0];
+  if (!book) throw new HttpError(404, 'Book not found', 'NOT_FOUND');
+  const [authors] = await pool.execute<(RowDataPacket & {
+    id: string; name: string; slug: string; authorRole: string;
+  })[]>(
+    `SELECT a.id, a.name, a.slug, ba.author_role AS "authorRole"
+     FROM book_authors ba JOIN authors a ON a.id = ba.author_id
+     WHERE ba.book_id = ? ORDER BY ba.sort_order, a.name`,
+    [book.id]
+  );
+  const [categories] = await pool.execute<(RowDataPacket & { id: string; name: string; slug: string })[]>(
+    `SELECT c.id, c.name, c.slug FROM book_categories bc
+     JOIN categories c ON c.id = bc.category_id
+     WHERE bc.book_id = ? AND c.is_active = TRUE ORDER BY c.sort_order, c.name`,
+    [book.id]
+  );
+  res.json({ ...book, authors, categories });
+}));
+
+router.get('/publishers', asyncHandler(async (_req, res) => {
+  const [publishers] = await pool.execute<RowDataPacket[]>(
+    `SELECT p.id, p.name, p.slug, p.description, p.logo_url AS "logoUrl",
+      COUNT(b.id) AS "bookCount"
+     FROM publishers p LEFT JOIN books b ON b.publisher_id = p.id AND b.status = 'active'
+     WHERE p.status = 'active'
+     GROUP BY p.id ORDER BY p.name`
+  );
+  res.json({ items: publishers });
+}));
+
+router.get('/publishers/:slug', asyncHandler(async (req, res) => {
+  const [rows] = await pool.execute<(RowDataPacket & Record<string, unknown>)[]>(
+    `SELECT id, name, slug, description, logo_url AS "logoUrl", website_url AS "websiteUrl"
+     FROM publishers WHERE slug = ? AND status = 'active' LIMIT 1`,
+    [req.params.slug]
+  );
+  const publisher = rows[0];
+  if (!publisher) throw new HttpError(404, 'Publisher not found', 'NOT_FOUND');
+  res.json(publisher);
+}));
+
+router.get('/publishers/:slug/books', asyncHandler(async (req, res) => {
+  const page = parsePositiveInt(req.query.page, 1, 100000);
+  const limit = parsePositiveInt(req.query.limit, 24, 100);
+  const [publishers] = await pool.execute<(RowDataPacket & { id: string; name: string; slug: string })[]>(
+    "SELECT id, name, slug FROM publishers WHERE slug = ? AND status = 'active' LIMIT 1",
+    [req.params.slug]
+  );
+  const publisher = publishers[0];
+  if (!publisher) throw new HttpError(404, 'Publisher not found', 'NOT_FOUND');
+  const [books] = await pool.execute<RowDataPacket[]>(
+    `SELECT b.id, b.title, b.subtitle, b.slug, b.isbn13, b.language_code AS "languageCode",
+      b.cover_image_url AS "coverImageUrl", b.price_paise AS "pricePaise", b.mrp_paise AS "mrpPaise",
+      ? AS "publisherName",
+      COALESCE(i.quantity_on_hand - i.quantity_reserved, 0) AS "availableQuantity"
+     FROM books b
+     LEFT JOIN inventory i ON i.book_id = b.id
+     WHERE b.publisher_id = ? AND b.status = 'active'
+     ORDER BY b.created_at DESC LIMIT ? OFFSET ?`,
+    [publisher.name, publisher.id, limit, (page - 1) * limit]
+  );
+  res.json({ publisher, items: books, pagination: { page, limit } });
+}));
+
+router.get('/authors', asyncHandler(async (_req, res) => {
+  const [authors] = await pool.execute<RowDataPacket[]>(
+    `SELECT a.id, a.name, a.slug, a.biography,
+      COUNT(DISTINCT CASE WHEN b.status = 'active' THEN ba.book_id END) AS "bookCount"
+     FROM authors a LEFT JOIN book_authors ba ON ba.author_id = a.id
+     LEFT JOIN books b ON b.id = ba.book_id AND b.status = 'active'
+     GROUP BY a.id ORDER BY a.name LIMIT 500`
+  );
+  res.json({ items: authors });
+}));
+
+router.get('/authors/:slug', asyncHandler(async (req, res) => {
+  const [authors] = await pool.execute<(RowDataPacket & { id: string; name: string; slug: string; biography: string | null })[]>(
+    'SELECT id, name, slug, biography FROM authors WHERE slug = ? LIMIT 1',
+    [req.params.slug]
+  );
+  const author = authors[0];
+  if (!author) throw new HttpError(404, 'Author not found', 'NOT_FOUND');
+  const [books] = await pool.execute<RowDataPacket[]>(
+    `SELECT b.id, b.title, b.subtitle, b.slug, b.isbn13, b.language_code AS "languageCode",
+      b.cover_image_url AS "coverImageUrl", b.price_paise AS "pricePaise", b.mrp_paise AS "mrpPaise",
+      ba.author_role AS "authorRole",
+      COALESCE(i.quantity_on_hand - i.quantity_reserved, 0) AS "availableQuantity"
+     FROM book_authors ba JOIN books b ON b.id = ba.book_id
+     LEFT JOIN inventory i ON i.book_id = b.id
+     WHERE ba.author_id = ? AND b.status = 'active'
+     ORDER BY b.created_at DESC LIMIT 100`,
+    [author.id]
+  );
+  res.json({ ...author, books });
+}));
+
+router.get('/categories', asyncHandler(async (_req, res) => {
+  const [categories] = await pool.execute<RowDataPacket[]>(
+    `SELECT id, parent_id AS "parentId", name, slug, description, sort_order AS "sortOrder"
+     FROM categories WHERE is_active = TRUE ORDER BY sort_order, name`
+  );
+  res.json({ items: categories });
+}));
+
+router.get('/categories/:slug/books', asyncHandler(async (req, res) => {
+  const page = parsePositiveInt(req.query.page, 1, 100000);
+  const limit = parsePositiveInt(req.query.limit, 24, 100);
+  const [rows] = await pool.execute<(RowDataPacket & { id: string; name: string; slug: string })[]>(
+    'SELECT id, name, slug FROM categories WHERE slug = ? AND is_active = TRUE LIMIT 1',
+    [req.params.slug]
+  );
+  if (!rows[0]) throw new HttpError(404, 'Category not found', 'NOT_FOUND');
+  const [books] = await pool.execute<RowDataPacket[]>(
+    `SELECT b.id, b.title, b.subtitle, b.slug, b.isbn13, b.language_code AS "languageCode",
+      b.cover_image_url AS "coverImageUrl", b.price_paise AS "pricePaise", b.mrp_paise AS "mrpPaise",
+      COALESCE(i.quantity_on_hand - i.quantity_reserved, 0) AS "availableQuantity"
+     FROM books b JOIN book_categories bc ON bc.book_id = b.id
+     LEFT JOIN inventory i ON i.book_id = b.id
+     WHERE bc.category_id = ? AND b.status = 'active'
+     ORDER BY b.created_at DESC LIMIT ? OFFSET ?`,
+    [rows[0].id, limit, (page - 1) * limit]
+  );
+  res.json({ category: rows[0], items: books, pagination: { page, limit } });
+}));
+
+router.get('/hero-slides', asyncHandler(async (_req, res) => {
+  const items = await listHeroSlides(pool, { activeOnly: true });
+  res.json({ items, maxSlides: MAX_HERO_SLIDES });
+}));
+
+export default router;

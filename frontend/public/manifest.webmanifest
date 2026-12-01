@@ -1,0 +1,21 @@
+{
+  "name": "BookHaven — Tamil & World Literature Bookstore",
+  "short_name": "BookHaven",
+  "description": "Discover 73,000+ books in Tamil, English, Malayalam and more. Fast delivery and curated shelves.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fcf8f1",
+  "theme_color": "#243d35",
+  "icons": [
+    {
+      "src": "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=192",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=512",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
