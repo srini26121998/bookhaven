@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import swaggerUi from 'swagger-ui-express';
 import { rateLimit } from 'express-rate-limit';
 import { env } from './config/env';
 import { pool } from './db/pool';
@@ -15,6 +16,7 @@ import catalogRoutes from './routes/catalog';
 import ordersRoutes from './routes/orders';
 import paymentsRoutes, { razorpayWebhookHandler, webhookBodyParser } from './routes/payments';
 import reviewsRoutes from './routes/reviews';
+import { openApiSpec } from './openapi';
 
 const app = express();
 const basePath = env.API_BASE_PATH.replace(/\/+$/, '') || '/api/v1';
@@ -39,11 +41,18 @@ app.get('/health/ready', asyncHandler(async (_req, res) => {
   res.json({ status: 'ready' });
 }));
 
+app.get('/api-docs.json', (_req, res) => res.json(openApiSpec));
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, {
+  explorer: true,
+  customSiteTitle: 'BookHaven API Docs'
+}));
+
 app.post(
   `${basePath}/payments/razorpay/webhook`,
   webhookBodyParser,
   razorpayWebhookHandler
 );
+app.use(express.text({ type: 'text/csv', limit: '5mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 app.use(`${basePath}/auth`, rateLimit({

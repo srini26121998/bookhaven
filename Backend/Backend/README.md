@@ -91,6 +91,8 @@ Do not run `npm run seed` in production: it deletes existing application data an
 
 ## API outline
 
+Interactive OpenAPI/Swagger reference: `http://localhost:3000/api-docs` (OpenAPI JSON: `http://localhost:3000/api-docs.json`). In Swagger UI, use **Authorize** with an access token returned by `POST /api/v1/auth/login`; do not enter `JWT_SECRET`.
+
 All JSON responses use camelCase for application fields; money values are integer paise (large MySQL `BIGINT` values may be serialized as strings). Authenticated endpoints require `Authorization: Bearer <accessToken>`.
 
 | Method | Path | Access | Purpose |
@@ -121,10 +123,13 @@ All JSON responses use camelCase for application fields; money values are intege
 | GET | `/api/v1/admin/books` | Admin | List all books including drafts |
 | PUT | `/api/v1/admin/books/:id/inventory` | Admin | Set on-hand stock without reducing reserved units |
 | POST | `/api/v1/admin/books/import` | Admin | Import 1–500 CSV rows per request (`Content-Type: text/csv`) |
-| POST/PATCH | `/api/v1/admin/publishers`, `/api/v1/admin/authors`, `/api/v1/admin/categories` | Admin | Create/update catalog references |
+| GET/POST/PATCH | `/api/v1/admin/publishers`, `/api/v1/admin/authors`, `/api/v1/admin/categories` | Admin | List/create/update catalog references |
 | GET/POST/PATCH | `/api/v1/admin/coupons`, `/api/v1/admin/coupons/:id/status` | Admin | List, create and enable/disable coupons |
 | GET/PATCH | `/api/v1/admin/orders`, `/api/v1/admin/orders/:id/status` | Admin | View/update allowed order/shipment states |
 | GET/PATCH | `/api/v1/admin/reviews/pending`, `/api/v1/admin/reviews/:id` | Admin | Moderate reviews |
+| GET/PUT | `/api/v1/admin/cms` | Admin | Read/save store address, WhatsApp, support hours and free-shipping threshold (paise) |
+| GET/PATCH | `/api/v1/admin/shelves`, `/api/v1/admin/shelves/:id` | Admin | List shelves and set visibility |
+| GET | `/api/v1/storefront/settings`, `/api/v1/storefront/shelves` | Public | Read public store settings and enabled shelf configuration |
 
 ### CSV import format
 
@@ -150,6 +155,7 @@ Never store card numbers/CVV. Keep provider secrets server-side. The API require
 ## Migrations and operational notes
 
 - Put schema changes in new numbered SQL files in `migrations/`; do not edit an applied migration.
+- Admin CMS and shelf settings are added by `007_admin_storefront_settings.sql`; apply with `npm run migrate` before deploying the updated API.
 - `npm run migrate` records successfully applied filenames in `schema_migrations`. MySQL DDL may auto-commit; if a migration fails partway, inspect the schema and repair deliberately before rerunning.
 - IDs and all prices/quantities sent by the API are validated server-side; SQL values are parameterized. Do not construct query fragments from untrusted input.
 - Checkout and inventory adjustments use InnoDB transactions and row locks. Test for deadlocks/concurrent checkouts under load; implement bounded retries where needed.

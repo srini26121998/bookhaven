@@ -7,6 +7,23 @@ import { listHeroSlides, MAX_HERO_SLIDES } from '../lib/hero-slides';
 
 const router = Router();
 
+router.get('/storefront/settings', asyncHandler(async (_req, res) => {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT store_address AS address, whatsapp, support_hours AS "supportHours",
+      free_shipping_threshold_paise AS "freeShipThresholdPaise"
+     FROM storefront_settings WHERE id = 1`
+  );
+  res.json(rows[0] ?? { address: '', whatsapp: '', supportHours: '', freeShipThresholdPaise: 200000 });
+}));
+
+router.get('/storefront/shelves', asyncHandler(async (_req, res) => {
+  const [items] = await pool.execute<RowDataPacket[]>(
+    `SELECT shelf_key AS "shelfKey", name, description, sort_order AS "sortOrder"
+     FROM storefront_shelves WHERE is_enabled = TRUE ORDER BY sort_order, id`
+  );
+  res.json({ items });
+}));
+
 router.get('/books', asyncHandler(async (req, res) => {
   const page = parsePositiveInt(req.query.page, 1, 100000);
   const limit = parsePositiveInt(req.query.limit, 24, 100);
